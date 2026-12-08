@@ -19,11 +19,25 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from PIL import Image
+# 兼容非 conda 激活环境下 pythonw.exe 直接开机自启时的 DLL 搜索路径
+_py_dir = Path(sys.executable).resolve().parent
+for _sub in ("", "Library\\bin", "DLLs", "Scripts"):
+    _cand = _py_dir / _sub if _sub else _py_dir
+    if _cand.exists():
+        os.environ["PATH"] = str(_cand) + os.pathsep + os.environ.get("PATH", "")
+
+try:
+    from PIL import Image
+except Exception:
+    (Path(__file__).resolve().parent / "bot.log").open("a", encoding="utf-8").write(
+        f"{datetime.now()} [ERROR] 启动导入 PIL 失败:\n{traceback.format_exc()}\n"
+    )
+    raise
 
 REPO_ROOT = Path(__file__).resolve().parent
 CONFIG_PATH = REPO_ROOT / "config.json"

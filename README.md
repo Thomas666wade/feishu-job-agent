@@ -217,11 +217,18 @@ python bot_service.py
 
 #### Windows 无黑窗开机自启（推荐）
 
-按 `Win + R` 输入 `shell:startup` 打开启动目录，新建快捷方式：
-- **目标**：`D:\你的Python路径\pythonw.exe "D:\你的仓库路径\bot_service.py"`
-- **起始位置**：`D:\你的仓库路径`
+可任选以下两种方式之一（代码已内置 `CREATE_NO_WINDOW` 标志及 Conda `pythonw.exe` DLL 路径兼容，后台挂机全程无黑窗闪现）：
 
-代码已内置 `CREATE_NO_WINDOW` 标志，后台挂机全程无命令行黑窗闪现。
+- **方式 A（注册表自启，推荐）**：在 PowerShell 中写入当前用户启动项：
+  ```powershell
+  Set-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" `
+    -Name "FeishuJobAgent" `
+    -Value '"D:\你的Python路径\pythonw.exe" "D:\你的仓库路径\bot_service.py"'
+  ```
+- **方式 B（启动目录快捷方式）**：按 `Win + R` 输入 `shell:startup` 打开启动目录，新建快捷方式，目标填 `D:\你的Python路径\pythonw.exe "D:\你的仓库路径\bot_service.py"`，起始位置填仓库目录。
+
+> [!NOTE]
+> Windows 11 会对自启项做错峰延迟，重启进桌面后通常需等待 **2–3 分钟** 才会自动上线（可在 `bot.log` 中看到 `feishu-websocket: connected`）。
 
 ---
 
@@ -266,8 +273,10 @@ python bot_service.py
 
 - **Q：使用 `agy` CLI 会额外收费吗？**
   - 不会单独按 API 扣费，直接共用你当前 Antigravity 账号的配额（可用 `agy usage` 查看剩余配额；高频使用时可将 `agy_model` 切至 `low` 档位提速省额度）。
+- **Q：重启电脑没开 Antigravity 客户端时，报错 `Authentication required` / 登录超时怎么办？**
+  - 这是因为 `agy` CLI 尚未在本地保存独立的离线登录态。在系统独立的 PowerShell / 终端（**不要**在 IDE 内置终端里）运行一次 `agy usage`，按提示完成浏览器 Google 授权后，即可长期脱机后台运行。
 - **Q：手机发完图后没有收到回复怎么办？**
-  - 先发一句 `状态` 测试连通性，并查看仓库根目录的 `bot.log` 定位具体报错；确认电脑未休眠且 `bot_service.py` 正在运行。
+  - 先发一句 `状态` 测试连通性，并查看仓库根目录的 `bot.log` 定位具体报错；确认电脑未休眠、代理网络正常且 `bot_service.py` 正在运行（开机后请等待 2–3 分钟让 Windows 拉起自启进程）。
 - **Q：如何避免把个人简历和真实 Token 误推到 GitHub？**
   - `.gitignore` 已默认忽略 `config.json`、`prompts/*.md`（仅保留 `*.example.md`）、`inbox/`、`sessions.json`、`processed_ids.json` 与 `bot.log`。提交前可随时运行 `git status` 复核。
 
