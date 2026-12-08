@@ -1,0 +1,172 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 460" width="100%" height="auto" role="img" aria-label="Feishu Job Agent Architecture">
+  <defs>
+    <filter id="cardShadow" x="-6%" y="-6%" width="112%" height="118%">
+      <feDropShadow dx="0" dy="2" stdDeviation="4" flood-color="#0f172a" flood-opacity="0.04" />
+    </filter>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="#94a3b8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+    </marker>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="#60a5fa" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+    </marker>
+  </defs>
+
+  <style>
+    .f { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+    .hdr { font-size: 14.5px; font-weight: 700; fill: #0f172a; }
+    .hdr-sub { font-size: 11px; font-weight: 500; fill: #64748b; }
+    .col-t { font-size: 12px; font-weight: 700; fill: #334155; }
+    .col-s { font-size: 10.5px; font-weight: 400; fill: #94a3b8; }
+    .node-t { font-size: 12.5px; font-weight: 600; fill: #0f172a; }
+    .node-d { font-size: 11px; font-weight: 400; fill: #64748b; }
+    .pill { font-size: 10px; font-weight: 600; fill: #475569; }
+    .pill-blue { font-size: 10px; font-weight: 600; fill: #2563eb; }
+    .edge-lbl { font-size: 10px; font-weight: 500; fill: #64748b; }
+  </style>
+
+  <!-- Clean White Canvas -->
+  <rect x="0.75" y="0.75" width="1078.5" height="458.5" rx="14" fill="#ffffff" stroke="#e5e7eb" stroke-width="1.5" />
+
+  <!-- Top Header -->
+  <text x="32" y="34" class="f hdr">Feishu Job Agent · 系统架构</text>
+  <text x="242" y="34" class="f hdr-sub">控制面（确定性 Python 编排）与推理面（受限无头 CLI Agent）解耦</text>
+  <rect x="862" y="18" width="186" height="22" rx="11" fill="#f1f5f9" />
+  <text x="955" y="33" text-anchor="middle" class="f hdr-sub">WebSocket 长连接 · 零公网服务</text>
+  <line x1="32" y1="50" x2="1048" y2="50" stroke="#f1f5f9" stroke-width="1.2" />
+
+  <!-- ==================== 4 Column Headers (No Outer Boxes) ==================== -->
+  <!-- Col 1 Header -->
+  <text x="32" y="76" class="f col-t">01 · 移动端入口</text>
+  <text x="32" y="92" class="f col-s">Feishu / Lark App</text>
+  <line x1="32" y1="102" x2="206" y2="102" stroke="#e2e8f0" stroke-width="1.5" />
+
+  <!-- Col 2 Header -->
+  <text x="262" y="76" class="f col-t">02 · 确定性编排层</text>
+  <text x="262" y="92" class="f col-s">bot_service.py（本地常驻）</text>
+  <line x1="262" y1="102" x2="516" y2="102" stroke="#e2e8f0" stroke-width="1.5" />
+
+  <!-- Col 3 Header -->
+  <text x="576" y="76" class="f col-t">03 · 无头推理层</text>
+  <text x="576" y="92" class="f col-s">agy CLI（-p --output-format json）</text>
+  <line x1="576" y1="102" x2="796" y2="102" stroke="#bfdbfe" stroke-width="1.8" />
+
+  <!-- Col 4 Header -->
+  <text x="852" y="76" class="f col-t">04 · 飞书回传与落库</text>
+  <text x="852" y="92" class="f col-s">Bot 回消息 · User/Bot 写表格</text>
+  <line x1="852" y1="102" x2="1048" y2="102" stroke="#e2e8f0" stroke-width="1.5" />
+
+  <!-- ==================== Column 1 Nodes ==================== -->
+  <g filter="url(#cardShadow)">
+    <rect x="32" y="132" width="174" height="114" rx="10" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.2" />
+  </g>
+  <text x="48" y="158" class="f node-t">发送职位长图</text>
+  <text x="48" y="178" class="f node-d">BOSS 直聘 / 脉脉截长图</text>
+  <text x="48" y="196" class="f node-d">支持图文混发附带要求</text>
+  <rect x="48" y="212" width="94" height="20" rx="10" fill="#eff6ff" />
+  <text x="95" y="226" text-anchor="middle" class="f pill-blue">单张长图直传</text>
+
+  <g filter="url(#cardShadow)">
+    <rect x="32" y="286" width="174" height="128" rx="10" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.2" />
+  </g>
+  <text x="48" y="312" class="f node-t">自然对话 / 引用</text>
+  <text x="48" y="332" class="f node-d">• 直接打字改招呼/问评估</text>
+  <text x="48" y="350" class="f node-d">• 长按引用历史消息回溯</text>
+  <text x="48" y="368" class="f node-d">• 一句话更新投递状态</text>
+  <rect x="48" y="382" width="114" height="20" rx="10" fill="#f1f5f9" />
+  <text x="105" y="396" text-anchor="middle" class="f pill">reply_to 精准定位</text>
+
+  <!-- ==================== Column 2 Nodes ==================== -->
+  <g filter="url(#cardShadow)">
+    <rect x="262" y="118" width="254" height="68" rx="10" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.2" />
+  </g>
+  <text x="278" y="141" class="f node-t">WebSocket 长连接 &amp; 幂等去重</text>
+  <text x="278" y="159" class="f node-d">lark-cli event consume（stdin 保活/重连）</text>
+  <text x="278" y="175" class="f node-d">过滤 bot 消息 · processed_ids.json 去重</text>
+
+  <g filter="url(#cardShadow)">
+    <rect x="262" y="204" width="254" height="100" rx="10" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.2" />
+  </g>
+  <text x="278" y="228" class="f node-t">多模态长图预处理</text>
+  <text x="278" y="247" class="f node-d">下载原图至 inbox/，Pillow 检测高度</text>
+  <text x="278" y="265" class="f node-d">&gt; 2400px 按 160px 重叠切片防模糊</text>
+  <rect x="278" y="276" width="126" height="20" rx="10" fill="#f1f5f9" />
+  <text x="341" y="290" text-anchor="middle" class="f pill">推理后自动清理切片</text>
+
+  <g filter="url(#cardShadow)">
+    <rect x="262" y="322" width="254" height="116" rx="10" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.2" />
+  </g>
+  <text x="278" y="346" class="f node-t">持久化会话映射 · sessions.json</text>
+  <text x="278" y="366" class="f node-d">feishu msg_id（含回复与引用）</text>
+  <text x="278" y="384" class="f node-d">↔ agy conversation_id ↔ record_id</text>
+  <rect x="278" y="402" width="166" height="20" rx="10" fill="#f1f5f9" />
+  <text x="361" y="416" text-anchor="middle" class="f pill">绕开 .cmd 批处理 · 无黑窗</text>
+
+  <!-- ==================== Column 3 Nodes (Subtle Accent) ==================== -->
+  <g filter="url(#cardShadow)">
+    <rect x="576" y="128" width="220" height="124" rx="10" fill="#f8fbff" stroke="#bfdbfe" stroke-width="1.3" />
+  </g>
+  <text x="592" y="152" class="f node-t">新建独立会话（读图）</text>
+  <text x="592" y="172" class="f node-d">顺序读取全部切片理解完整 JD</text>
+  <text x="592" y="190" class="f node-d">预注入 prompts/ 规范与素材</text>
+  <text x="592" y="208" class="f node-d">输出结构化岗位与招呼 JSON</text>
+  <rect x="592" y="222" width="124" height="20" rx="10" fill="#eff6ff" />
+  <text x="654" y="236" text-anchor="middle" class="f pill-blue">新岗位干净上下文</text>
+
+  <g filter="url(#cardShadow)">
+    <rect x="576" y="276" width="220" height="136" rx="10" fill="#f8fbff" stroke="#bfdbfe" stroke-width="1.3" />
+  </g>
+  <text x="592" y="300" class="f node-t">--resume 续接与意图分流</text>
+  <text x="592" y="320" class="f node-d">复用历史上下文（无需重读图）</text>
+  <text x="592" y="338" class="f node-d">按 action 输出结构化指令：</text>
+  <text x="592" y="356" class="f node-d">update_greeting / update_status</text>
+  <text x="592" y="372" class="f node-d">set_note / clear_note / chat_only</text>
+  <rect x="592" y="384" width="152" height="20" rx="10" fill="#eff6ff" />
+  <text x="668" y="398" text-anchor="middle" class="f pill-blue">禁止外部副作用 · 零弹窗</text>
+
+  <!-- ==================== Column 4 Nodes ==================== -->
+  <g filter="url(#cardShadow)">
+    <rect x="852" y="128" width="196" height="126" rx="10" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.2" />
+  </g>
+  <text x="868" y="152" class="f node-t">飞书消息回传（Bot）</text>
+  <text x="868" y="172" class="f node-d">• 优先单独发纯招呼语正文</text>
+  <text x="868" y="190" class="f node-d">• 手机长按一键复制粘贴</text>
+  <text x="868" y="208" class="f node-d">• 附发归档摘要与风险提示</text>
+  <rect x="868" y="224" width="128" height="20" rx="10" fill="#f1f5f9" />
+  <text x="932" y="238" text-anchor="middle" class="f pill">故障隔离 · 优先回传</text>
+
+  <g filter="url(#cardShadow)">
+    <rect x="852" y="276" width="196" height="158" rx="10" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.2" />
+  </g>
+  <text x="868" y="300" class="f node-t">飞书多维表格（12 字段）</text>
+  <text x="868" y="320" class="f node-d">• 按「公司+岗位」查重覆盖</text>
+  <text x="868" y="338" class="f node-d">• 保留手动改过的投递状态</text>
+  <text x="868" y="356" class="f node-d">• 上传未裁剪原始长图附件</text>
+  <text x="868" y="374" class="f node-d">• 同步多轮改稿与状态更新</text>
+  <rect x="868" y="392" width="136" height="20" rx="10" fill="#f1f5f9" />
+  <text x="936" y="406" text-anchor="middle" class="f pill">--json @file 防转义</text>
+
+  <!-- ==================== Clean Connectors ==================== -->
+  <!-- Col 1 -> Col 2 -->
+  <path d="M 206 184 C 234 184, 234 146, 259 146" fill="none" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arrow)" />
+  <path d="M 206 346 C 236 346, 236 162, 259 162" fill="none" stroke="#94a3b8" stroke-width="1.4" stroke-dasharray="4,3" marker-end="url(#arrow)" />
+
+  <!-- Col 2 internal vertical -->
+  <line x1="389" y1="186" x2="389" y2="201" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arrow)" />
+  <line x1="389" y1="304" x2="389" y2="319" stroke="#cbd5e1" stroke-width="1.3" stroke-dasharray="3,3" marker-end="url(#arrow)" />
+
+  <!-- Col 2 -> Col 3 -->
+  <path d="M 516 246 C 546 246, 546 190, 573 190" fill="none" stroke="#60a5fa" stroke-width="1.7" marker-end="url(#arrowBlue)" />
+  <text x="546" y="210" text-anchor="middle" class="f edge-lbl">切片图</text>
+
+  <path d="M 516 372 C 546 372, 546 344, 573 344" fill="none" stroke="#60a5fa" stroke-width="1.7" marker-end="url(#arrowBlue)" />
+  <text x="546" y="352" text-anchor="middle" class="f edge-lbl">上下文</text>
+
+  <!-- Col 3 -> Col 4 (Clean horizontal pairs, no messy crossing) -->
+  <line x1="796" y1="190" x2="849" y2="190" stroke="#94a3b8" stroke-width="1.6" marker-end="url(#arrow)" />
+  <text x="822" y="182" text-anchor="middle" class="f edge-lbl">正文</text>
+
+  <path d="M 796 218 C 824 218, 824 316, 849 316" fill="none" stroke="#cbd5e1" stroke-width="1.4" stroke-dasharray="4,3" marker-end="url(#arrow)" />
+
+  <line x1="796" y1="354" x2="849" y2="354" stroke="#94a3b8" stroke-width="1.6" marker-end="url(#arrow)" />
+  <text x="822" y="346" text-anchor="middle" class="f edge-lbl">同步</text>
+</svg>
