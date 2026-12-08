@@ -93,45 +93,9 @@
 
 ## 🏗 系统架构
 
-```mermaid
-flowchart LR
-    classDef client fill:#eef4ff,stroke:#3370ff,stroke-width:1.5px,color:#1f2329
-    classDef ctrl fill:#f5f7fa,stroke:#646a73,stroke-width:1.2px,color:#1f2329
-    classDef agent fill:#f3efff,stroke:#7c4dff,stroke-width:1.5px,color:#1f2329
-    classDef store fill:#edf9f0,stroke:#2ea121,stroke-width:1.5px,color:#1f2329
-
-    subgraph Client["📱 手机飞书"]
-        U["发职位长图 / 自然对话<br/>或长按引用历史消息"]:::client
-    end
-
-    subgraph Orchestrator["⚙️ 本地确定性编排层（bot_service.py）"]
-        WS["WebSocket 长连接<br/>lark-cli event consume"]:::ctrl
-        DEDUP["message_id 幂等去重<br/>& 过滤 bot 消息"]:::ctrl
-        IMG["图片下载 + Pillow 重叠切片<br/>max 2400px / overlap 160px"]:::ctrl
-        SESS[("sessions.json<br/>msg_id ↔ conv_id ↔ record_id")]:::ctrl
-    end
-
-    subgraph Reasoning["🧠 无头推理层（agy CLI）"]
-        AGY_NEW["新建会话（读切片图）<br/>注入 rules / profile / examples"]:::agent
-        AGY_CHAT["--resume 续接上下文<br/>输出结构化 action 分流"]:::agent
-    end
-
-    subgraph Output["📊 飞书回传与落库"]
-        REPLY["单独回传纯招呼语正文<br/>或评估分析 / 状态确认"]:::store
-        BITABLE["飞书多维表格（12 字段）<br/>按公司+岗位查重覆盖 + 传原图"]:::store
-    end
-
-    U -->|"im.message.receive_v1"| WS --> DEDUP
-    DEDUP -->|"图片消息"| IMG --> AGY_NEW
-    DEDUP -->|"文字 / 引用 reply_to"| SESS --> AGY_CHAT
-
-    AGY_NEW -->|"纯正文 + 元数据 JSON"| REPLY
-    AGY_NEW -->|"写入/更新 + 绑定 ID"| BITABLE
-    AGY_NEW -.->|"记录 conv_id"| SESS
-
-    AGY_CHAT -->|"update_greeting / chat_only"| REPLY
-    AGY_CHAT -->|"update_greeting / update_status"| BITABLE
-```
+<p align="center">
+  <img src="assets/architecture.svg" alt="Feishu Job Agent 系统架构图" width="100%" />
+</p>
 
 ---
 
@@ -313,6 +277,8 @@ python bot_service.py
 
 ```text
 feishu-job-agent/
+├── assets/
+│   └── architecture.svg         # 系统架构矢量图
 ├── bot_service.py               # 常驻监听、长图切片、无头推理调度与多维表格同步主程序
 ├── bitable_fields.json          # 飞书多维表格 12 字段一键建表 Schema
 ├── config.example.json          # 配置文件模板
