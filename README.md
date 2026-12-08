@@ -33,13 +33,42 @@
 
 在移动端刷招聘软件（BOSS 直聘、脉脉等）时，经常遇到一个割裂的体验：**岗位只在手机端刷，但个人简历素材、历史投递记录和 AI 工作流都在电脑端**。
 
-| 环节 | 传统手动流程 | 使用 Feishu Job Agent |
-| --- | --- | --- |
-| **职位输入** | 手机截图 → 传到电脑 → 打开桌面端 AI 粘贴 | 手机截长图直接发给飞书机器人 |
-| **生成招呼** | 每次重复喂简历、贴范例、调字数风格 | 自动加载本地简历素材、规范与风格范例 |
-| **多轮微调** | 换手机没法继续改，容易和旧岗位串上下文 | 手机直接打字或引用历史消息续接上下文改稿 |
-| **投递归档** | 手动复制进 Excel，容易漏记、缺图或重复建行 | 自动写入飞书多维表格 + 附原图 + 同岗位自动去重覆盖 |
-| **状态跟踪** | 电脑打开表格逐行翻找修改 | 飞书里直接回复「已投简历 / 约面了」自动更新状态 |
+<table>
+  <thead>
+    <tr>
+      <th width="110" align="center">环节</th>
+      <th align="left">传统手动流程</th>
+      <th align="left">使用 Feishu Job Agent</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td align="center"><b>职位输入</b></td>
+      <td>手机截图 → 传到电脑 → 打开桌面端 AI 粘贴</td>
+      <td>手机截长图直接发给飞书机器人</td>
+    </tr>
+    <tr>
+      <td align="center"><b>生成招呼</b></td>
+      <td>每次重复喂简历、贴范例、调字数风格</td>
+      <td>自动加载本地简历素材、规范与风格范例</td>
+    </tr>
+    <tr>
+      <td align="center"><b>多轮微调</b></td>
+      <td>换手机没法继续改，容易和旧岗位串上下文</td>
+      <td>手机直接打字或引用历史消息续接上下文改稿</td>
+    </tr>
+    <tr>
+      <td align="center"><b>投递归档</b></td>
+      <td>手动复制进 Excel，容易漏记、缺图或重复建行</td>
+      <td>自动写入飞书多维表格 + 附原图 + 同岗位去重覆盖</td>
+    </tr>
+    <tr>
+      <td align="center"><b>状态跟踪</b></td>
+      <td>电脑打开表格逐行翻找修改</td>
+      <td>飞书直接回复「已投简历 / 约面了」自动更新状态</td>
+    </tr>
+  </tbody>
+</table>
 
 ---
 
@@ -65,22 +94,43 @@
 ## 🏗 系统架构
 
 ```mermaid
-flowchart TD
-    U[手机飞书：发职位长图 / 文字 / 引用历史消息] -->|WebSocket 长连接| L[lark-cli event consume<br/>im.message.receive_v1 --as bot]
-    L -->|stdout NDJSON| S[bot_service.py 确定性编排层]
-    S --> D{message_id 去重<br/>& 过滤 bot 消息}
-    D -->|新职位长图| IMG[下载原图 -> Pillow 重叠切片<br/>max_height=2400, overlap=160]
-    IMG --> AGY1[agy -p --output-format json<br/>注入 rules / profile / examples]
-    AGY1 -->|结构化 JSON + conversation_id| R1[单独回传纯招呼语正文<br/>手机一键长按复制]
-    R1 --> BT1[飞书多维表格写入/查重覆盖<br/>+ 上传原始长图附件]
-    BT1 --> MAP[(sessions.json<br/>msg_id ↔ conv_id ↔ record_id)]
+flowchart LR
+    classDef client fill:#eef4ff,stroke:#3370ff,stroke-width:1.5px,color:#1f2329
+    classDef ctrl fill:#f5f7fa,stroke:#646a73,stroke-width:1.2px,color:#1f2329
+    classDef agent fill:#f3efff,stroke:#7c4dff,stroke-width:1.5px,color:#1f2329
+    classDef store fill:#edf9f0,stroke:#2ea121,stroke-width:1.5px,color:#1f2329
 
-    D -->|纯文字 / 引用 reply_to| RES[查 sessions.json 定位历史上下文]
-    RES --> AGY2[agy -p --resume conv_id<br/>判断 action 意图分流]
-    AGY2 -->|update_greeting| R2[回传新版招呼语 + 更新多维表格]
-    AGY2 -->|update_status| R3[更新多维表格投递状态]
-    AGY2 -->|set_note / clear_note| R4[记录/清空下个岗位前置要求]
-    AGY2 -->|chat_only| R5[直接文字回复评估与建议]
+    subgraph Client["📱 手机飞书"]
+        U["发职位长图 / 自然对话<br/>或长按引用历史消息"]:::client
+    end
+
+    subgraph Orchestrator["⚙️ 本地确定性编排层（bot_service.py）"]
+        WS["WebSocket 长连接<br/>lark-cli event consume"]:::ctrl
+        DEDUP["message_id 幂等去重<br/>& 过滤 bot 消息"]:::ctrl
+        IMG["图片下载 + Pillow 重叠切片<br/>max 2400px / overlap 160px"]:::ctrl
+        SESS[("sessions.json<br/>msg_id ↔ conv_id ↔ record_id")]:::ctrl
+    end
+
+    subgraph Reasoning["🧠 无头推理层（agy CLI）"]
+        AGY_NEW["新建会话（读切片图）<br/>注入 rules / profile / examples"]:::agent
+        AGY_CHAT["--resume 续接上下文<br/>输出结构化 action 分流"]:::agent
+    end
+
+    subgraph Output["📊 飞书回传与落库"]
+        REPLY["单独回传纯招呼语正文<br/>或评估分析 / 状态确认"]:::store
+        BITABLE["飞书多维表格（12 字段）<br/>按公司+岗位查重覆盖 + 传原图"]:::store
+    end
+
+    U -->|"im.message.receive_v1"| WS --> DEDUP
+    DEDUP -->|"图片消息"| IMG --> AGY_NEW
+    DEDUP -->|"文字 / 引用 reply_to"| SESS --> AGY_CHAT
+
+    AGY_NEW -->|"纯正文 + 元数据 JSON"| REPLY
+    AGY_NEW -->|"写入/更新 + 绑定 ID"| BITABLE
+    AGY_NEW -.->|"记录 conv_id"| SESS
+
+    AGY_CHAT -->|"update_greeting / chat_only"| REPLY
+    AGY_CHAT -->|"update_greeting / update_status"| BITABLE
 ```
 
 ---
