@@ -1,0 +1,16 @@
+{
+  "profile": "job-greeting",
+  "base_token": "YOUR_BITABLE_BASE_TOKEN",
+  "table_id": "YOUR_BITABLE_TABLE_ID",
+  "base_url": "https://your-tenant.feishu.cn/base/YOUR_BITABLE_BASE_TOKEN",
+  "bitable_as": "user",
+  "agy_bin": "",
+  "agy_model": "gemini-4-neon-medium",
+  "rules_path": "prompts/rules.md",
+  "profile_path": "prompts/profile.md",
+  "examples_path": "prompts/examples.md",
+  "slice_max_height": 2400,
+  "slice_overlap": 160,
+  "agy_timeout_seconds": 240,
+  "pending_note_ttl_seconds": 600
+}

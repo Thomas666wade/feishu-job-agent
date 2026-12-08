@@ -1,0 +1,36 @@
+[
+  {"type": "text", "name": "岗位"},
+  {"type": "text", "name": "公司"},
+  {"type": "text", "name": "日期"},
+  {"type": "text", "name": "城市"},
+  {"type": "text", "name": "薪资"},
+  {"type": "text", "name": "出勤要求"},
+  {"type": "text", "name": "招聘者"},
+  {
+    "type": "select",
+    "name": "投递状态",
+    "multiple": false,
+    "default_value": ["待打招呼"],
+    "options": [
+      {"name": "待打招呼", "hue": "Blue", "lightness": "Lighter"},
+      {"name": "已打招呼", "hue": "Wathet", "lightness": "Light"},
+      {"name": "已投简历", "hue": "Purple", "lightness": "Lighter"},
+      {"name": "约面", "hue": "Orange", "lightness": "Light"},
+      {"name": "面试中", "hue": "Yellow", "lightness": "Light"},
+      {"name": "Offer", "hue": "Green", "lightness": "Light"},
+      {"name": "已挂/放弃", "hue": "Gray", "lightness": "Lighter"}
+    ]
+  },
+  {"type": "text", "name": "最终版打招呼语"},
+  {"type": "attachment", "name": "职位截图"},
+  {
+    "type": "select",
+    "name": "来源",
+    "multiple": false,
+    "options": [
+      {"name": "飞书机器人", "hue": "Blue", "lightness": "Light"},
+      {"name": "手动导入", "hue": "Gray", "lightness": "Lighter"}
+    ]
+  },
+  {"type": "text", "name": "备注"}
+]

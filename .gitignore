@@ -1,0 +1,17 @@
+# 个人配置与隐私素材（切勿提交）
+config.json
+prompts/*.md
+!prompts/*.example.md
+
+# 运行时数据、日志与截图缓存
+inbox/
+sessions.json
+processed_ids.json
+bot.log
+_tmp_*.json
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
