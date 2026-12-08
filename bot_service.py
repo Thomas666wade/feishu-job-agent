@@ -10,11 +10,13 @@ Feishu Job Agent — 基于飞书长连接与无头 CLI Agent 的多模态求职
      基于结构化 action 分流实现多轮改稿同步写表、一句话更新投递状态、显式留备注与岗位评估问答
 """
 
+import atexit
 import json
 import logging
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -238,6 +240,55 @@ class SessionStore:
             if latest_cid and latest_cid in self.data["sessions"]:
                 return dict(self.data["sessions"][latest_cid])
             return None
+
+
+def parse_event_create_time(event: Dict[str, Any]) -> Optional[float]:
+    """解析飞书事件的 create_time（毫秒时间戳字符串），返回秒级 Unix 时间戳。"""
+    raw = event.get("create_time")
+    if raw is None or raw == "":
+        return None
+    try:
+        val = float(str(raw).strip())
+        if val > 1e11:
+            val /= 1000.0
+        return val
+    except Exception:
+        return None
+
+
+def diagnose_error(err: Exception) -> str:
+    """将底层异常归类为飞书可读的明确故障提示，避免输出原始 OAuth 链接或堆栈。"""
+    text = str(err or "")
+    low = text.lower()
+    if "authentication required" in low or "authentication timed out" in low or "authentication failed" in low:
+        return "agy CLI 登录态已失效，未执行生成与写表。请在电脑独立终端运行 `agy usage` 完成一次授权后重试。"
+    if "no such host" in low or "connection refused" in low or "network" in low or "dns" in low or "eof" in low:
+        return "本机网络或代理异常，无法连接飞书/模型服务，未执行后续操作。请检查电脑网络与代理状态。"
+    if "timed out" in low or isinstance(err, subprocess.TimeoutExpired):
+        return "本机 CLI 响应超时，未执行后续写表操作。请稍后重试或检查电脑网络/代理。"
+    if "missing_scope" in low or "permission" in low or "forbidden" in low:
+        return "飞书权限不足或授权已过期，请在电脑重新运行 `lark-cli auth login --profile <profile> --domain base --domain drive`。"
+    if "filenotfounderror" in low or "winerror 2" in low or "未找到 agy" in text:
+        return "未找到本机 CLI 可执行文件，未执行操作。请检查 `config.json` 中的 `agy_bin` 与 `lark-cli` 安装状态。"
+    short = text.splitlines()[0][:180] if text else type(err).__name__
+    return f"本机服务处理异常，未写入表格：{short}"
+
+
+def check_agy_health(cfg: Dict[str, Any], live_probe: bool = False) -> Tuple[bool, str]:
+    """检查 agy CLI 是否存在；live_probe=True 时额外调用 agy usage 验证登录态与网络。"""
+    agy_bin = find_agy_bin(cfg)
+    if not agy_bin or (not Path(agy_bin).exists() and not shutil.which(agy_bin)):
+        return False, "未找到 agy CLI 可执行文件，请检查 config.json 中的 agy_bin 配置或 PATH。"
+    if not live_probe:
+        return True, "ok"
+    try:
+        res = run_cmd([agy_bin, "usage"], cwd=REPO_ROOT, timeout=15)
+        out = (res.stdout + "\n" + res.stderr).strip()
+        if res.returncode == 0 and ("limit" in out.lower() or "quota" in out.lower()):
+            return True, "正常"
+        return False, diagnose_error(RuntimeError(out or f"退出码 {res.returncode}"))
+    except Exception as e:
+        return False, diagnose_error(e)
 
 
 def run_cmd(
@@ -530,6 +581,46 @@ def reply_message(
     return m.group(0) if m else ""
 
 
+def send_chat_message(
+    lark_cli: List[str],
+    cfg: Dict[str, Any],
+    chat_id: str,
+    text: str,
+    timeout: int = 15,
+) -> str:
+    """主动向指定会话发送文本消息（用于上线/下线通知）。"""
+    if not chat_id:
+        return ""
+    try:
+        res = run_cmd(
+            lark_cli
+            + [
+                "im",
+                "+messages-send",
+                "--profile",
+                cfg["profile"],
+                "--as",
+                "bot",
+                "--chat-id",
+                chat_id,
+                "--text",
+                text,
+                "--format",
+                "json",
+            ],
+            cwd=REPO_ROOT,
+            timeout=timeout,
+        )
+        if res.returncode != 0:
+            log.error("主动发消息失败 (%s): %s %s", chat_id, res.stdout, res.stderr)
+            return ""
+        m = re.search(r"\bom_[A-Za-z0-9_-]+\b", res.stdout)
+        return m.group(0) if m else ""
+    except Exception as e:
+        log.error("主动发消息异常 (%s): %s", chat_id, e)
+        return ""
+
+
 def download_image(
     lark_cli: List[str],
     cfg: Dict[str, Any],
@@ -592,9 +683,9 @@ def find_existing_record(
     cfg: Dict[str, Any],
     company: str,
     role: str,
-) -> str:
+) -> Tuple[str, str]:
     if not company or not role or company == "未知公司" or role == "未知岗位":
-        return ""
+        return "", ""
     res = run_cmd(
         lark_cli
         + [
@@ -618,24 +709,26 @@ def find_existing_record(
     )
     if res.returncode != 0:
         log.warning("查重读取多维表格失败（将走新建）: %s", res.stderr.strip())
-        return ""
+        return "", ""
     try:
         body = json.loads(res.stdout).get("data", {})
         fields = body.get("fields", [])
         rows = body.get("data", [])
         rids = body.get("record_id_list", [])
         if "公司" not in fields or "岗位" not in fields:
-            return ""
+            return "", ""
         idx_c = fields.index("公司")
         idx_r = fields.index("岗位")
+        idx_s = fields.index("投递状态") if "投递状态" in fields else -1
         target = (_norm_key(company), _norm_key(role))
         for rid, row in zip(rids, rows):
             if idx_c < len(row) and idx_r < len(row):
                 if (_norm_key(row[idx_c]), _norm_key(row[idx_r])) == target:
-                    return str(rid)
+                    status = str(row[idx_s] or "").strip() if (idx_s >= 0 and idx_s < len(row)) else ""
+                    return str(rid), status
     except Exception as e:
         log.warning("查重解析失败（将走新建）: %s", e)
-    return ""
+    return "", ""
 
 
 def patch_bitable_record(
@@ -679,11 +772,19 @@ def archive_to_bitable(
     cfg: Dict[str, Any],
     info: Dict[str, Any],
     orig_images: List[Path],
-) -> Tuple[str, bool]:
+) -> Tuple[str, str, str]:
+    """写入或更新飞书多维表格，返回 (record_id, mode, existing_status)。mode 为 created / updated / protected。"""
     today = datetime.now().strftime("%Y-%m-%d")
     company = str(info.get("company") or "未知公司")
     role = str(info.get("role") or "未知岗位")
-    existing_id = find_existing_record(lark_cli, cfg, company, role)
+    existing_id, existing_status = find_existing_record(lark_cli, cfg, company, role)
+    if existing_id and existing_status and existing_status != "待打招呼":
+        log.info(
+            "多维表格原记录已推进（record_id=%s, 状态=%s），跳过自动覆盖",
+            existing_id,
+            existing_status,
+        )
+        return existing_id, "protected", existing_status
 
     payload: Dict[str, Any] = {
         "岗位": role,
@@ -742,7 +843,7 @@ def archive_to_bitable(
 
     if existing_id:
         log.info("多维表格原记录已覆盖更新：record_id=%s", record_id)
-        return record_id, True
+        return record_id, "updated", existing_status
 
     log.info("多维表格记录已创建：record_id=%s", record_id)
 
@@ -777,7 +878,7 @@ def archive_to_bitable(
         else:
             log.info("职位截图附件已上传至记录 %s", record_id)
 
-    return record_id, False
+    return record_id, "created", ""
 
 
 class BotRunner:
@@ -787,18 +888,177 @@ class BotRunner:
         self.dedup = DedupStore(PROCESSED_PATH)
         self.sessions = SessionStore(SESSIONS_PATH)
         self.pending_notes: Dict[str, Tuple[float, str]] = {}
+        self.started_at: float = time.time()
+        self._notify_lock = threading.Lock()
+        self._online_notified = False
+        self._offline_notified = False
+        self._stop_requested = False
+        self._current_proc: Optional[subprocess.Popen] = None
+        self._win_wndproc_ref = None
+
+    def _get_notify_chat_id(self) -> str:
+        cid = str(self.cfg.get("notify_chat_id") or "").strip()
+        if cid:
+            return cid
+        chat_latest = self.sessions.data.get("chat_latest", {})
+        if isinstance(chat_latest, dict) and chat_latest:
+            return str(next(iter(chat_latest.keys())))
+        return ""
+
+    def notify_online_once(self) -> None:
+        with self._notify_lock:
+            if self._online_notified:
+                return
+            self._online_notified = True
+        chat_id = self._get_notify_chat_id()
+        if not chat_id:
+            return
+
+        def _worker():
+            now_str = datetime.now().strftime("%H:%M")
+            agy_ok, agy_msg = check_agy_health(self.cfg, live_probe=True)
+            model = self.cfg.get("agy_model") or "default"
+            if agy_ok:
+                msg = (
+                    f"求职助手已上线（{now_str}），可以直接发职位截图了。\n"
+                    f"监听状态：正常｜agy CLI：正常（{model}）"
+                )
+            else:
+                msg = (
+                    f"求职助手已启动（{now_str}），但 agy CLI 检测到异常：\n"
+                    f"{agy_msg}"
+                )
+            send_chat_message(self.lark_cli, self.cfg, chat_id, msg, timeout=15)
+            log.info("已发送上线通知至 %s", chat_id)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def notify_offline_once(self, reason: str = "服务停止") -> None:
+        with self._notify_lock:
+            if self._offline_notified:
+                return
+            self._offline_notified = True
+        chat_id = self._get_notify_chat_id()
+        if not chat_id:
+            return
+        now_str = datetime.now().strftime("%H:%M")
+        msg = f"求职助手监听已下线（{reason}，{now_str}）。离线期间发送的消息，下次开机上线后不会自动传给 CLI 处理。"
+        send_chat_message(self.lark_cli, self.cfg, chat_id, msg, timeout=6)
+        log.info("已发送下线通知至 %s（原因：%s）", chat_id, reason)
+
+    def _start_windows_shutdown_watcher(self) -> None:
+        """在 Windows 下创建隐藏消息窗口，捕获关机/重启/注销事件（兼容 pythonw.exe 无控制台模式）。"""
+        if os.name != "nt":
+            return
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            WM_QUERYENDSESSION = 0x0011
+            WM_ENDSESSION = 0x0016
+
+            user32 = ctypes.windll.user32
+            kernel32 = ctypes.windll.kernel32
+
+            WNDPROC = ctypes.WINFUNCTYPE(
+                ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM
+            )
+            user32.DefWindowProcW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+            user32.DefWindowProcW.restype = ctypes.c_ssize_t
+
+            class WNDCLASSW(ctypes.Structure):
+                _fields_ = [
+                    ("style", wintypes.UINT),
+                    ("lpfnWndProc", WNDPROC),
+                    ("cbClsExtra", ctypes.c_int),
+                    ("cbWndExtra", ctypes.c_int),
+                    ("hInstance", wintypes.HINSTANCE),
+                    ("hIcon", wintypes.HICON),
+                    ("hCursor", wintypes.HANDLE),
+                    ("hbrBackground", wintypes.HBRUSH),
+                    ("lpszMenuName", wintypes.LPCWSTR),
+                    ("lpszClassName", wintypes.LPCWSTR),
+                ]
+
+            def _wndproc(hwnd, msg, wparam, lparam):
+                if msg == WM_QUERYENDSESSION:
+                    log.info("捕获 Windows 关机/注销事件 (WM_QUERYENDSESSION)")
+                    self._stop_requested = True
+                    self.notify_offline_once("电脑关机/重启")
+                    return 1
+                if msg == WM_ENDSESSION and wparam:
+                    log.info("捕获 Windows 结束会话事件 (WM_ENDSESSION)")
+                    self._stop_requested = True
+                    self.notify_offline_once("电脑关机/重启")
+                    if self._current_proc and self._current_proc.poll() is None:
+                        try:
+                            self._current_proc.terminate()
+                        except Exception:
+                            pass
+                    return 0
+                return user32.DefWindowProcW(hwnd, msg, wparam, lparam)
+
+            self._win_wndproc_ref = WNDPROC(_wndproc)
+
+            def _loop():
+                hinst = kernel32.GetModuleHandleW(None)
+                cls_name = f"FeishuJobAgentShutdownWatcher_{os.getpid()}"
+                wc = WNDCLASSW()
+                wc.lpfnWndProc = self._win_wndproc_ref
+                wc.hInstance = hinst
+                wc.lpszClassName = cls_name
+                if not user32.RegisterClassW(ctypes.byref(wc)):
+                    return
+                hwnd = user32.CreateWindowExW(
+                    0, cls_name, cls_name, 0, 0, 0, 0, 0, 0, 0, hinst, None
+                )
+                if not hwnd:
+                    return
+                m = wintypes.MSG()
+                while user32.GetMessageW(ctypes.byref(m), 0, 0, 0) > 0:
+                    user32.TranslateMessage(ctypes.byref(m))
+                    user32.DispatchMessageW(ctypes.byref(m))
+
+            threading.Thread(target=_loop, daemon=True).start()
+        except Exception as e:
+            log.warning("初始化 Windows 关机监听失败（不影响主服务）: %s", e)
+
+    def _register_shutdown_hooks(self) -> None:
+        def _handle_signal(signum, _frame):
+            log.info("收到终止信号 %s，准备下线...", signum)
+            self._stop_requested = True
+            self.notify_offline_once("服务停止")
+            if self._current_proc and self._current_proc.poll() is None:
+                try:
+                    self._current_proc.terminate()
+                except Exception:
+                    pass
+            raise KeyboardInterrupt()
+
+        for sig_name in ("SIGINT", "SIGTERM", "SIGBREAK"):
+            sig = getattr(signal, sig_name, None)
+            if sig is not None:
+                try:
+                    signal.signal(sig, _handle_signal)
+                except Exception:
+                    pass
+
+        atexit.register(lambda: self.notify_offline_once("服务退出"))
+        self._start_windows_shutdown_watcher()
 
     def handle_chat_message(
         self, event: Dict[str, Any], mid: str, chat_id: str, text: str
     ) -> None:
         lower = text.strip().lower()
         if lower in ("ping", "状态", "help", "帮助", "表格"):
+            agy_ok, agy_msg = check_agy_health(self.cfg, live_probe=True)
+            agy_status = f"正常（模型：{self.cfg.get('agy_model') or 'default'}）" if agy_ok else f"异常：{agy_msg}"
             reply_message(
                 self.lark_cli,
                 self.cfg,
                 mid,
                 (
-                    f"服务在线（模型：{self.cfg.get('agy_model') or 'default'}）。\n"
+                    f"服务在线｜agy CLI：{agy_status}\n"
                     "• 直接发招聘职位长图：自动生成打招呼语并归档\n"
                     "• 直接发文字或引用某条消息：可改招呼语、评估岗位匹配度、改投递状态或自由问答\n"
                     "• 如需给下一张图留要求，直接说“下个岗位要xxx”即可\n"
@@ -901,7 +1161,7 @@ class BotRunner:
 
         except Exception as err:
             log.exception("处理对话消息 %s 失败: %s", mid, err)
-            reply_message(self.lark_cli, self.cfg, mid, f"处理失败：{err}")
+            reply_message(self.lark_cli, self.cfg, mid, diagnose_error(err))
 
     def handle_event(self, event: Dict[str, Any]) -> None:
         if event.get("sender_type") != "user":
@@ -912,6 +1172,19 @@ class BotRunner:
         if not mid or self.dedup.seen(mid):
             return
         self.dedup.mark(mid)
+
+        # 电脑未开机/服务上线前发出的消息：飞书补推回来时不传给 agy CLI，只提示原因
+        create_ts = parse_event_create_time(event)
+        if create_ts is not None and create_ts < (self.started_at - 5):
+            sent_str = datetime.fromtimestamp(create_ts).strftime("%m-%d %H:%M")
+            log.warning("拦截开机上线前补推消息 %s（发于 %s，早于服务启动时间）", mid, sent_str)
+            reply_message(
+                self.lark_cli,
+                self.cfg,
+                mid,
+                f"这条消息发于 {sent_str}（当时电脑未开机或服务未运行），未传给 CLI 处理，也未改动多维表格。如需处理请重新发送。",
+            )
+            return
 
         image_keys, extra_text = extract_images_and_text(event)
         log.info(
@@ -926,6 +1199,12 @@ class BotRunner:
         if not image_keys:
             if extra_text:
                 self.handle_chat_message(event, mid, chat_id, extra_text)
+            return
+
+        agy_ok, agy_err = check_agy_health(self.cfg, live_probe=False)
+        if not agy_ok:
+            log.error("agy CLI 前置检查失败: %s", agy_err)
+            reply_message(self.lark_cli, self.cfg, mid, f"本机 CLI 异常，未执行处理：{agy_err}")
             return
 
         note_parts = []
@@ -965,12 +1244,15 @@ class BotRunner:
             record_id = ""
             if is_bitable_enabled(self.cfg):
                 try:
-                    record_id, is_updated = archive_to_bitable(
+                    record_id, mode, existing_status = archive_to_bitable(
                         self.lark_cli, self.cfg, info, orig_images
                     )
-                    action_label = (
-                        "已更新飞书多维表格原记录" if is_updated else "已归档至飞书多维表格"
-                    )
+                    if mode == "protected":
+                        action_label = f"多维表格原记录状态为「{existing_status}」，已保留原稿未覆盖"
+                    elif mode == "updated":
+                        action_label = "已更新飞书多维表格原记录"
+                    else:
+                        action_label = "已归档至飞书多维表格"
                     summary_lines = [
                         f"{action_label}：{info.get('company', '')}｜{info.get('role', '')}",
                     ]
@@ -997,7 +1279,7 @@ class BotRunner:
                             self.lark_cli,
                             self.cfg,
                             mid,
-                            f"招呼语已生成，但飞书多维表格归档失败：{arch_err}",
+                            f"招呼语已生成，但飞书多维表格归档失败：{diagnose_error(arch_err)}",
                         )
                     )
 
@@ -1013,19 +1295,20 @@ class BotRunner:
 
         except Exception as err:
             log.exception("处理消息 %s 失败: %s", mid, err)
-            reply_message(self.lark_cli, self.cfg, mid, f"处理失败：{err}")
+            reply_message(self.lark_cli, self.cfg, mid, diagnose_error(err))
         finally:
             for sp in slice_images:
                 if sp not in orig_images:
                     sp.unlink(missing_ok=True)
 
     def run_forever(self) -> None:
+        self._register_shutdown_hooks()
         log.info(
             "启动飞书求职智能体服务（profile=%s, lark-cli=%s）",
             self.cfg["profile"],
             " ".join(self.lark_cli),
         )
-        while True:
+        while not self._stop_requested:
             cmd = self.lark_cli + [
                 "event",
                 "consume",
@@ -1052,12 +1335,15 @@ class BotRunner:
                 env=env,
                 creationflags=creationflags,
             )
+            self._current_proc = proc
 
             def _drain_stderr(stream):
                 for line in stream:
                     line = line.strip()
                     if line:
                         log.info("[lark-event] %s", line)
+                        if "feishu-websocket: connected" in line:
+                            self.notify_online_once()
 
             t_err = threading.Thread(target=_drain_stderr, args=(proc.stderr,), daemon=True)
             t_err.start()
@@ -1078,6 +1364,8 @@ class BotRunner:
                     ).start()
             except KeyboardInterrupt:
                 log.info("收到退出信号，停止服务...")
+                self._stop_requested = True
+                self.notify_offline_once("手动停止服务")
                 proc.terminate()
                 break
             finally:
@@ -1089,6 +1377,8 @@ class BotRunner:
                     except Exception:
                         pass
 
+            if self._stop_requested:
+                break
             log.warning("事件流已断开，5 秒后自动重连...")
             time.sleep(5)
 

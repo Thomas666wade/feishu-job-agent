@@ -12,5 +12,6 @@
   "slice_max_height": 2400,
   "slice_overlap": 160,
   "agy_timeout_seconds": 240,
-  "pending_note_ttl_seconds": 600
+  "pending_note_ttl_seconds": 600,
+  "notify_chat_id": ""
 }

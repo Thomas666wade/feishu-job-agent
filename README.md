@@ -252,6 +252,7 @@ python bot_service.py
 | `slice_overlap` | `160` | 相邻切片重叠高度（像素），防止文字被切在边缘导致漏读 |
 | `agy_timeout_seconds` | `240` | 单次 `agy` 调用超时时间（秒） |
 | `pending_note_ttl_seconds` | `600` | 前置备注有效时间（秒） |
+| `notify_chat_id` | `""` | 上线/下线通知接收会话 ID（`oc_...`）；留空时自动复用最近交互过的会话 |
 
 ---
 
