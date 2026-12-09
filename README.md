@@ -2,25 +2,26 @@
 
 # Feishu Job Agent
 
-**基于飞书长连接（`lark-cli`）与无头 CLI Agent（`agy`）的个人多模态求职智能体**
+**飞书多模态求职智能体：支持「云端 24 小时常驻（`lark-oapi` + Gemini API）」与「本机常驻（`lark-cli` + `agy`）」双模式**
 
-手机飞书发一张招聘职位长图，电脑端自动切片识图、按个人简历素材生成定制打招呼语、回传纯正文方便一键复制，并同步归档至飞书多维表格，支持多轮对话改稿与投递状态管理。
+手机飞书发一张招聘职位长图，自动切片识图、按个人简历素材生成定制打招呼语、回传纯正文方便一键复制，并同步归档至飞书多维表格，支持有状态多轮改稿与投递状态管理。
 
 <p>
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+" />
-  <img src="https://img.shields.io/badge/Feishu-lark--cli-3370FF?logo=lark&logoColor=white" alt="Feishu lark-cli" />
-  <img src="https://img.shields.io/badge/Agent-agy%20CLI-4285F4" alt="agy CLI" />
-  <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-555555" alt="Platform" />
+  <img src="https://img.shields.io/badge/Feishu-lark--oapi%20%7C%20lark--cli-3370FF?logo=lark&logoColor=white" alt="Feishu SDK & CLI" />
+  <img src="https://img.shields.io/badge/LLM-Gemini%20API%20%7C%20agy%20CLI-4285F4" alt="Gemini API & agy CLI" />
+  <img src="https://img.shields.io/badge/Storage-SQLite%20WAL%20%7C%20Bitable-0F766E" alt="SQLite & Bitable" />
+  <img src="https://img.shields.io/badge/Deploy-Linux%20systemd%20%7C%20Windows-555555" alt="Deploy" />
   <img src="https://img.shields.io/badge/License-MIT-green" alt="License MIT" />
 </p>
 
 <p>
   <a href="#-为什么做这个项目">痛点与场景</a> •
-  <a href="#-核心特性">核心特性</a> •
+  <a href="#-双运行模式对比">双模式对比</a> •
   <a href="#-系统架构">系统架构</a> •
-  <a href="#-手机端交互示例">交互示例</a> •
-  <a href="#-快速部署指南">快速部署</a> •
-  <a href="#-配置参数说明">配置说明</a> •
+  <a href="#-核心特性">核心特性</a> •
+  <a href="#-云端-24-小时部署推荐">云端部署</a> •
+  <a href="#-本机零服务器部署">本机部署</a> •
   <a href="#-工程设计与踩坑记录">工程设计</a> •
   <a href="#-常见问题">FAQ</a>
 </p>
@@ -50,17 +51,17 @@
     <tr>
       <td align="center"><b>生成招呼</b></td>
       <td>每次重复喂简历、贴范例、调字数风格</td>
-      <td>自动加载本地简历素材、规范与风格范例</td>
+      <td>自动加载个人简历素材、规范与风格范例</td>
     </tr>
     <tr>
       <td align="center"><b>多轮微调</b></td>
       <td>换手机没法继续改，容易和旧岗位串上下文</td>
-      <td>手机直接打字或引用历史消息续接上下文改稿</td>
+      <td>手机直接打字或长按引用历史消息续接上下文改稿</td>
     </tr>
     <tr>
       <td align="center"><b>投递归档</b></td>
       <td>手动复制进 Excel，容易漏记、缺图或重复建行</td>
-      <td>自动写入飞书多维表格 + 附原图 + 同岗位去重覆盖</td>
+      <td>自动写入飞书多维表格 + 附原图 + 同岗位查重防覆盖</td>
     </tr>
     <tr>
       <td align="center"><b>状态跟踪</b></td>
@@ -72,12 +73,36 @@
 
 ---
 
+## 🔀 双运行模式对比
+
+本项目提供两套独立实现，**既可单选其一，也可各自绑定一个飞书机器人共存，共用同一张飞书多维表格**（均有查重与已推进状态防覆盖保护）：
+
+| 维度 | 模式一：云端 24h 常驻（`cloud/`，推荐） | 模式二：本机零服务器（`bot_service.py`） |
+| --- | --- | --- |
+| **依赖环境** | 纯 Python（零 Node.js、零外部 CLI） | Python + Node.js + `lark-cli` + `agy CLI` |
+| **飞书接入** | 官方 Python SDK `lark-oapi` WebSocket 长连接 | `lark-cli event consume` WebSocket 长连接 |
+| **推理引擎** | Google 官方 `google-genai`（v1beta，支持 503 自动降级与指令热切模型） | 本机无头调用 `agy -p --output-format json`（复用 Antigravity 订阅配额） |
+| **多维表格授权** | 全程应用身份 `tenant_access_token`（表格添加「文档应用」协作者，**永不过期**） | 支持 `user`（OAuth）或 `bot`（文档应用协作者） |
+| **状态持久化** | SQLite（WAL 模式：`bot.db`），含 JD 摘要与多轮历史 | `sessions.json` + `processed_ids.json` |
+| **托管方式** | Linux `systemd` 开机自启、崩溃 5 秒自动拉起 | Windows 注册表 / 启动项无黑窗自启 |
+| **适用场景** | 出门在外、电脑关机时随时手机秒发秒回 | 电脑常开、想直接复用已有 Antigravity 订阅额度 |
+
+---
+
+## 🏗 系统架构
+
+<p align="center">
+  <img src="assets/architecture.svg" alt="Feishu Job Agent 双模式系统架构图" width="100%" />
+</p>
+
+---
+
 ## ✨ 核心特性
 
-- **零公网服务器与内网穿透**：基于 `lark-cli event consume` 建立飞书 WebSocket 长连接，本机直接收发消息，断线自动重连。
+- **零公网域名与 Webhook**：云端版与本机版均走飞书 WebSocket 主动长连接，云服务器无需域名、HTTPS 证书或 ICP 备案，防火墙只需保留 SSH 端口。
 - **超高长图防失真预处理**：自动检测手机长图高度，超过 `2400px` 时按 `160px` 重叠窗口切片供视觉模型依次读取；推理完毕自动清理临时切片，归档时保留完整原图上传。
-- **控制面与推理面解耦**：外层 Python 确定性代码负责去重、切图、飞书回复与多维表格读写；内层无头调用 `agy -p --output-format json` 专注看图推理并禁止执行外部命令，避免无人值守时被审批弹窗阻塞。
-- **有状态多轮交互与意图分流**：持久化维护 `飞书消息 ID（含引用 reply_to） ↔ agy conversation_id ↔ 多维表格 record_id` 三方映射，通过 `--resume` 续接上下文（无需重读图），并基于模型返回的 `action` 字段精确分流：
+- **控制面与推理面解耦**：外层 Python 确定性代码负责去重、切图、飞书回复与多维表格读写；内层模型专注看图推理并输出约定 JSON Schema，避免不可控副作用。
+- **有状态多轮交互与意图分流**：持久化维护 `飞书消息 ID（含引用 reply_to / root_id） ↔ 会话 ID ↔ 多维表格 record_id` 三方映射，支持长按引用任意历史消息回溯对应岗位，并基于 `action` 字段精确分流：
 
 | 意图 `action` | 典型用户输入 | 系统执行动作 | 是否修改多维表格 |
 | --- | --- | --- | :---: |
@@ -85,17 +110,10 @@
 | `update_status` | “已投简历” / “已打招呼” / “约面了” / “已挂” | 校验合法状态并原地更新「投递状态」 | ✅ 更新状态 |
 | `set_note` | “下个岗位帮我写编号详版” / “下个岗位强调 C++” | 暂存为下一张截图的前置要求 | ❌ |
 | `clear_note` | “取消下个岗位的备注” / “清空备注” | 清空暂存的前置要求 | ❌ |
-| `chat_only` | “这岗位我匹配吗？” / “该投哪份简历？” / “面试怎么准备？” | 基于岗位与素材自然回复 | ❌ |
+| `chat_only` | “这岗位我匹配吗？” / “该投哪份简历？” / “面试怎么准备？” | 基于岗位 JD 摘要与素材自然回复 | ❌ |
 
-- **幂等防重与故障隔离**：`message_id` 持久化去重防止服务端重推；写多维表格前按「公司 + 岗位」查重并原地覆盖更新（保留手动改过的「投递状态」）；优先回传招呼语正文再写表格，即使归档偶发异常也不影响投递。
-
----
-
-## 🏗 系统架构
-
-<p align="center">
-  <img src="assets/architecture.svg" alt="Feishu Job Agent 系统架构图" width="100%" />
-</p>
+- **幂等防重与已推进保护**：`message_id` 持久化去重；上线前离线积压消息自动拦截防误触；写表前按「公司 + 岗位」查重，原记录「投递状态」已不是 `待打招呼` 时保留原稿不覆盖；优先回传招呼语正文再写表格，实现故障隔离。
+- **云端高可用增强**：云端版支持飞书内发 `模型 gemini-3.5-flash` 实时切换模型，内置 503/429 自动降级备用模型，以及上下线主动推送与健康自检。
 
 ---
 
@@ -110,24 +128,81 @@
 
 ### 2. 多轮微调与状态跟踪（直接打字或长按引用任意历史消息）
 - **改风格**：「把第二段改精炼一点，多突出 Python 工程能力」 → 立刻回传新版正文并同步覆盖多维表格。
-- **问评估**：「这个岗位我的短板在哪？面试重点准备什么？」 → 结合刚发过的 JD 截图与个人素材直接分析，不改动表格。
+- **问评估**：「这个岗位我的短板在哪？面试重点准备什么？」 → 结合 JD 与个人素材直接分析，不改动表格。
 - **改状态**：「已投简历」 / 「约一面了」 → 自动更新多维表格对应记录的「投递状态」列。
 - **留备注**：「下个岗位帮我写编号详版，且说明可实习 3 个月」 → 记住要求，发下一张图时自动生效。
-- **查状态**：发 `状态` / `表格` → 返回在线状态、当前模型与飞书多维表格直达链接。
+- **切模型（云端版）**：发 `模型 gemini-3.5-flash` 或 `模型 gemini-4-hydrogen` → 热切换并实时自检。
+- **查状态**：发 `ping` / `状态` / `表格` → 返回在线状态、当前模型与飞书多维表格直达链接。
 
 ---
 
-## 🚀 快速部署指南
+## ☁️ 云端 24 小时部署（推荐）
+
+适用于任意 **Ubuntu / Debian Linux 服务器**（如阿里云/腾讯云海外轻量应用服务器、AWS Lightsail 等；若调用 Google Gemini API，机房请选择**美国、新加坡或日本东京**，避开受限地区）。
+
+### Step 1：准备服务器与代码
+
+```bash
+sudo apt update && sudo apt install -y python3-venv python3-pip git
+git clone https://github.com/Thomas666wade/feishu-job-agent.git
+cd feishu-job-agent
+```
+
+准备个人素材文件（已被 `.gitignore` 忽略，不会被提交）：
+```bash
+cp prompts/profile.example.md prompts/profile.md
+cp prompts/rules.example.md prompts/rules.md
+cp prompts/examples.example.md prompts/examples.md
+# 按需编辑 prompts/profile.md、rules.md、examples.md
+```
+
+### Step 2：创建飞书自建应用与多维表格授权
+
+1. 打开 [飞书开放平台](https://open.feishu.cn/app) 创建企业自建应用，开启 **「机器人」** 能力，记录 **App ID** 与 **App Secret**。
+2. 在 **「权限管理 → 应用身份权限」** 中开通：
+   - `im:message`、`im:message.p2p_msg:readonly`、`im:resource`
+   - 如需同步多维表格与上传原图，额外开通：`bitable:app`、`drive:drive`
+3. 在 **「版本管理与发布」** 发布第一个版本。
+4. 如需归档多维表格：按 [bitable_fields.json](bitable_fields.json) 建好 12 字段表后，点击多维表格右上角 **`···`（更多）→「添加文档应用」**，将你的机器人添加为 **可编辑** 协作者。
+
+### Step 3：配置 `.env` 并一键启动 `systemd`
+
+```bash
+cd cloud
+cp .env.example .env
+nano .env
+```
+
+必填项：
+- `FEISHU_APP_ID` / `FEISHU_APP_SECRET`：飞书应用凭据
+- `GEMINI_API_KEY`：在 [Google AI Studio](https://aistudio.google.com/) 创建的 API Key（免费层即可跑通）
+- `FEISHU_BASE_TOKEN` / `FEISHU_TABLE_ID` / `FEISHU_BASE_URL`（可选，留空或保持 `YOUR_` 开头则自动跳过写表）
+
+执行一键安装与托管脚本：
+```bash
+bash setup_server.sh
+```
+
+看到 `Active: active (running)` 后，回到飞书开放平台 **「事件与回调」**：
+1. 订阅方式选择 **「使用长连接接收事件」** 并保存；
+2. 添加事件 **`im.message.receive_v1`**；
+3. 前往 **「版本管理与发布」** 发布新版本即可在飞书搜索机器人发 `ping` 使用。
+
+常用运维命令：
+```bash
+sudo journalctl -u feishu-job-bot -f      # 查看实时日志
+sudo systemctl restart feishu-job-bot     # 修改 .env 或素材后重启
+```
+
+---
+
+## 💻 本机零服务器部署
+
+如果你不想租云服务器，且本机已登录 [Antigravity CLI (`agy`)](https://antigravity.google/docs/cli/reference.md)，可直接在本机运行 `bot_service.py`。
 
 ### Step 1：准备环境
 
-确保本机已安装：
-- **Python 3.10+**
-- **Node.js**（用于运行 `@larksuite/cli`）
-- **[`lark-cli`](https://github.com/larksuite/cli)**（飞书官方 CLI）
-- **[Antigravity CLI (`agy`)](https://antigravity.google/docs/cli/reference.md)**（首次使用前在终端运行一次 `agy` 完成登录缓存）
-
-克隆仓库并安装 Python 依赖：
+确保本机已安装 Python 3.10+、Node.js、[`lark-cli`](https://github.com/larksuite/cli) 与 `agy` CLI（首次需在独立终端跑一次 `agy usage` 完成离线 OAuth 授权）：
 
 ```bash
 git clone https://github.com/Thomas666wade/feishu-job-agent.git
@@ -135,21 +210,16 @@ cd feishu-job-agent
 pip install -r requirements.txt
 ```
 
-### Step 2：初始化飞书自建机器人与授权
+### Step 2：初始化飞书机器人与一键建表
 
 ```bash
-# 1. 创建独立的飞书自建应用与 profile（不会覆盖你原有的 lark-cli 配置）
+# 1. 创建独立命名 profile（使用 --name 追加，不覆盖本机已有配置）
 lark-cli config init --new --name job-greeting --brand feishu
 
 # 2. 授权飞书多维表格（base）与云空间上传附件（drive）权限
 lark-cli auth login --profile job-greeting --domain base --domain drive
-```
 
-### Step 3：一键创建 12 字段飞书多维表格
-
-仓库已内置 [bitable_fields.json](bitable_fields.json)，直接运行一行命令即可建表：
-
-```bash
+# 3. 一键创建 12 字段飞书多维表格
 lark-cli base +base-create \
   --profile job-greeting \
   --as user \
@@ -157,8 +227,6 @@ lark-cli base +base-create \
   --table-name "打招呼归档" \
   --fields @bitable_fields.json
 ```
-
-从返回的 JSON 中记下 `base.base_token`、`table.id` 和 `base.url`。
 
 <details>
 <summary>查看多维表格 12 个字段结构</summary>
@@ -180,106 +248,52 @@ lark-cli base +base-create \
 
 </details>
 
-### Step 4：准备个人配置与简历素材
+### Step 3：配置素材并启动
 
-**macOS / Linux：**
 ```bash
 cp config.example.json config.json
 cp prompts/profile.example.md prompts/profile.md
 cp prompts/rules.example.md prompts/rules.md
 cp prompts/examples.example.md prompts/examples.md
-```
-
-**Windows (PowerShell)：**
-```powershell
-Copy-Item config.example.json config.json
-Copy-Item prompts/profile.example.md prompts/profile.md
-Copy-Item prompts/rules.example.md prompts/rules.md
-Copy-Item prompts/examples.example.md prompts/examples.md
-```
-
-编辑以下文件（均已被 `.gitignore` 忽略，不会误提交）：
-1. `config.json`：填入 Step 3 得到的 `base_token`、`table_id`、`base_url`。
-2. `prompts/profile.md`：填写真实学历、项目经历与事实红线。
-3. `prompts/rules.md` & `prompts/examples.md`：按个人偏好调整字数、分段风格和范例。
-
-> [!TIP]
-> **长期挂机防 Token 过期**：在飞书多维表格右上角「分享」中把你创建的机器人加为「可编辑」协作者，然后将 `config.json` 中的 `"bitable_as"` 改为 `"bot"`，即可永久脱离用户 OAuth Token 过期限制。
-> 若暂不想配置多维表格，保持 `base_token` / `table_id` 为空或默认占位符即可仅使用发图生成与多轮对话功能。
-
-### Step 5：启动服务
-
-```bash
 python bot_service.py
 ```
 
-看到日志输出 `[source] feishu-websocket: connected` 后，在手机飞书搜索该机器人即可开始使用。
+#### Windows 无黑窗开机自启（可选）
 
-#### Windows 无黑窗开机自启（推荐）
-
-可任选以下两种方式之一（代码已内置 `CREATE_NO_WINDOW` 标志及 Conda `pythonw.exe` DLL 路径兼容，后台挂机全程无黑窗闪现）：
-
-- **方式 A（注册表自启，推荐）**：在 PowerShell 中写入当前用户启动项：
-  ```powershell
-  Set-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" `
-    -Name "FeishuJobAgent" `
-    -Value '"D:\你的Python路径\pythonw.exe" "D:\你的仓库路径\bot_service.py"'
-  ```
-- **方式 B（启动目录快捷方式）**：按 `Win + R` 输入 `shell:startup` 打开启动目录，新建快捷方式，目标填 `D:\你的Python路径\pythonw.exe "D:\你的仓库路径\bot_service.py"`，起始位置填仓库目录。
+```powershell
+Set-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" `
+  -Name "FeishuJobAgent" `
+  -Value '"D:\你的Python路径\pythonw.exe" "D:\你的仓库路径\bot_service.py"'
+```
 
 > [!NOTE]
-> Windows 11 会对自启项做错峰延迟，重启进桌面后通常需等待 **2–3 分钟** 才会自动上线（可在 `bot.log` 中看到 `feishu-websocket: connected`）。
-
----
-
-## ⚙ 配置参数说明
-
-[config.example.json](config.example.json) 全字段说明：
-
-| 参数 | 默认值 | 说明 |
-| --- | --- | --- |
-| `profile` | `"job-greeting"` | `lark-cli` 的命名 profile，用于与本机其他飞书应用隔离 |
-| `base_token` | `"YOUR_BITABLE_BASE_TOKEN"` | 目标飞书多维表格 Token（未配置或以 `YOUR_` 开头时自动跳过归档） |
-| `table_id` | `"YOUR_BITABLE_TABLE_ID"` | 目标数据表 ID（`tbl...`） |
-| `base_url` | `""` | 多维表格直达链接（发 `状态` / `表格` 时返回） |
-| `bitable_as` | `"user"` | 写多维表格身份：`user`（用户授权）或 `bot`（需将机器人加为表格协作者） |
-| `agy_bin` | `""` | `agy` 可执行文件路径，留空自动从 `PATH` 与默认安装目录查找 |
-| `agy_model` | `"gemini-4-neon-medium"` | 指定模型（可用 `agy models` 查看；追求速度/省额度可改 `low` 档位） |
-| `rules_path` | `"prompts/rules.md"` | 写作规范文件路径 |
-| `profile_path` | `"prompts/profile.md"` | 候选人简历素材与事实红线路径 |
-| `examples_path` | `"prompts/examples.md"` | 风格范例文件路径 |
-| `slice_max_height` | `2400` | 长图自动切片的单张最大高度（像素） |
-| `slice_overlap` | `160` | 相邻切片重叠高度（像素），防止文字被切在边缘导致漏读 |
-| `agy_timeout_seconds` | `240` | 单次 `agy` 调用超时时间（秒） |
-| `pending_note_ttl_seconds` | `600` | 前置备注有效时间（秒） |
-| `notify_chat_id` | `""` | 上线/下线通知接收会话 ID（`oc_...`）；留空时自动复用最近交互过的会话 |
+> Windows 11 会对注册表自启项做错峰延迟，重启进桌面后约需 **2–3 分钟** 自动上线。
 
 ---
 
 ## 🛠 工程设计与踩坑记录
 
-1. **绕过 Windows `.cmd` 批处理导致多段换行截断**
-   - Windows 下 npm 全局安装的 `lark-cli.cmd` 是批处理包装器，`cmd.exe` 解析命令行参数时遇到多段文本中的真实换行符 `\n\n` 或特殊字符会直接截断。
-   - 解决：在 Windows 下自动定位并直接通过 `subprocess` 拉起 `node + @larksuite/cli/scripts/run.js`，绕开 `cmd.exe`，实现多段正文、括号与 URL 原样无损透传。
-2. **多维表格写入避免命令行引号转义**
-   - 写入/更新多维表格记录时将 JSON 落盘为临时文件并通过 `--json @tmp.json` 传递，发送完毕后在 `finally` 中自动删除。
-3. **长连接子进程保活与自动重连**
-   - `lark-cli event consume` 在检测到 `stdin` EOF 时会优雅退出；服务显式保持 `stdin=subprocess.PIPE` 打开，并在连接异常断开后每 5 秒自动重连。
-4. **控制面与推理面解耦**
-   - Prompt 明确禁止 `agy` 调用外部脚本或命令行，使其只读本地图片/素材并输出约定 JSON Schema，把全部飞书 IO、去重、附件上传与异常容错收口在 Python 确定性代码里。
+1. **云端版彻底去 CLI 化与权限模型**：
+   - 使用官方 `lark-oapi` 替代 `lark-cli` 子进程，彻底移除 Node.js 依赖；通过应用身份 `tenant_access_token` 配合多维表格「文档应用」协作者授权，消除用户 OAuth Token 过期问题。
+2. **Gemini API 接口版本与高负载兜底**：
+   - 显式指定 `google-genai` 使用 `v1beta` 端点避免新模型 404；内置 `503 UNAVAILABLE` / `429` 自动降级备用模型机制，并支持在飞书内发 `模型 xxx` 热切换。
+3. **绕过 Windows `.cmd` 批处理导致换行截断（本机版）**：
+   - 在 Windows 下直接通过 `subprocess` 拉起 `node + @larksuite/cli/scripts/run.js`，绕开 `cmd.exe` 对多段文本 `\n\n` 的截断。
+4. **双端共用表格防冲突**：
+   - 严禁两个服务共用同一个飞书 App ID（WebSocket 集群模式会随机分流消息）；推荐为云端与本机分别建独立机器人，共用同一张多维表格，借助「公司+岗位」查重与非 `待打招呼` 状态防覆盖保障数据一致。
 
 ---
 
 ## ❓ 常见问题
 
-- **Q：使用 `agy` CLI 会额外收费吗？**
-  - 不会单独按 API 扣费，直接共用你当前 Antigravity 账号的配额（可用 `agy usage` 查看剩余配额；高频使用时可将 `agy_model` 切至 `low` 档位提速省额度）。
-- **Q：重启电脑没开 Antigravity 客户端时，报错 `Authentication required` / 登录超时怎么办？**
-  - 这是因为 `agy` CLI 尚未在本地保存独立的离线登录态。在系统独立的 PowerShell / 终端（**不要**在 IDE 内置终端里）运行一次 `agy usage`，按提示完成浏览器 Google 授权后，即可长期脱机后台运行。
-- **Q：手机发完图后没有收到回复怎么办？**
-  - 先发一句 `状态` 测试连通性，并查看仓库根目录的 `bot.log` 定位具体报错；确认电脑未休眠、代理网络正常且 `bot_service.py` 正在运行（开机后请等待 2–3 分钟让 Windows 拉起自启进程）。
-- **Q：如何避免把个人简历和真实 Token 误推到 GitHub？**
-  - `.gitignore` 已默认忽略 `config.json`、`prompts/*.md`（仅保留 `*.example.md`）、`inbox/`、`sessions.json`、`processed_ids.json` 与 `bot.log`。提交前可随时运行 `git status` 复核。
+- **Q：云端部署在多维表格里加协作者搜不到机器人？**
+  - 不能点右上角蓝色「分享 → 邀请协作者」（那里只能加人/群）。请点表格最右上角 **`···`（更多）→「添加文档应用」** 搜索已发布的应用名，并授予「可编辑」权限。
+- **Q：云端调 Gemini API 报 `User location is not supported`？**
+  - Google Gemini API 屏蔽部分地区 IP（包括中国大陆与中国香港）。请将服务器地域选在 **美国（如硅谷）、新加坡或日本（东京）**。
+- **Q：本机版重启没开 Antigravity 客户端时报 `Authentication required`？**
+  - 在系统独立 PowerShell / 终端（不要在 IDE 内置终端）运行一次 `agy usage` 完成浏览器 OAuth 授权缓存即可长期脱机运行。
+- **Q：如何避免把个人简历和真实密钥误推到 GitHub？**
+  - `.gitignore` 已默认忽略 `config.json`、`cloud/.env`、`cloud/data/`、`prompts/*.md`（仅保留 `*.example.md`）、`inbox/`、`*.db` 与 `bot.log`。
 
 ---
 
@@ -288,18 +302,28 @@ python bot_service.py
 ```text
 feishu-job-agent/
 ├── assets/
-│   └── architecture.svg         # 系统架构矢量图
-├── bot_service.py               # 常驻监听、长图切片、无头推理调度与多维表格同步主程序
+│   └── architecture.svg         # 双模式系统架构矢量图
+├── cloud/                       # ☁️ 云端 24h 纯 Python 常驻版（推荐）
+│   ├── bot_cloud.py             # lark-oapi 长连接监听、长图切片与主流程编排
+│   ├── feishu_client.py         # 飞书官方 SDK 封装（消息、图片下载、多维表格与附件）
+│   ├── gemini_client.py         # google-genai 多模态识图、多轮对话与自动降级
+│   ├── storage.py               # SQLite (WAL) 去重、会话上下文与消息映射持久化
+│   ├── requirements.txt         # 云端版 Python 依赖
+│   ├── .env.example             # 环境变量配置模板
+│   ├── feishu-job-bot.service   # Linux systemd 常驻服务模板
+│   └── setup_server.sh          # Ubuntu / Debian 一键部署脚本
+├── bot_service.py               # 💻 本机零服务器常驻版（lark-cli + agy CLI）
 ├── bitable_fields.json          # 飞书多维表格 12 字段一键建表 Schema
-├── config.example.json          # 配置文件模板
-├── requirements.txt             # Python 依赖（Pillow）
+├── config.example.json          # 本机版配置文件模板
+├── requirements.txt             # 本机版 Python 依赖（Pillow）
 ├── prompts/
-│   ├── profile.example.md       # 候选人简历素材与事实边界模板
+│   ├── profile.example.md       # 候选人简历素材与事实边界模板（云端/本机共用）
 │   ├── rules.example.md         # 打招呼语写作规范模板
 │   └── examples.example.md      # 风格范例模板
-├── .gitignore                   # 忽略个人配置、隐私素材、截图缓存与运行日志
-├── README.md                    # 项目文档
-└── LICENSE                      # MIT License
+├── .gitignore                   # 忽略个人配置、密钥、隐私素材、数据库与日志
+├── CHANGELOG.md                 # 版本变更日志
+├── LICENSE                      # MIT License
+└── README.md
 ```
 
 ---

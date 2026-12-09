@@ -1,17 +1,23 @@
 # 个人配置与隐私素材（切勿提交）
 config.json
+cloud/.env
 prompts/*.md
 !prompts/*.example.md
 
-# 运行时数据、日志与截图缓存
+# 运行时数据、日志、数据库与截图缓存
 inbox/
+cloud/data/
 sessions.json
 processed_ids.json
 bot.log
 _tmp_*.json
+*.db
+*.db-wal
+*.db-shm
 
 # Python
 __pycache__/
 *.pyc
 .venv/
 venv/
+cloud/.venv/

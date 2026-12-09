@@ -1,0 +1,16 @@
+[Unit]
+Description=Feishu Job Agent Cloud Bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/opt/feishu-job-agent/cloud
+ExecStart=/opt/feishu-job-agent/cloud/.venv/bin/python /opt/feishu-job-agent/cloud/bot_cloud.py
+Restart=always
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target
